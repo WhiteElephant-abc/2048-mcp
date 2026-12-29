@@ -3,11 +3,15 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"os"
 	"strings"
 
 	"github.com/WhiteElephant-abc/2048-mcp/internal/game"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+var sdkLogger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 type GetStateInput struct{}
 
@@ -62,7 +66,7 @@ var newGameInputSchema = map[string]any{
 }
 
 func newMCPServer(svc *Service) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "2048", Version: "1.0.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "2048", Version: "1.0.0"}, &mcp.ServerOptions{Logger: sdkLogger})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:  "get_state",
@@ -119,12 +123,14 @@ func newMCPServer(svc *Service) *mcp.Server {
 func handleGetState(svc *Service) mcp.ToolHandlerFor[GetStateInput, any] {
 	return func(_ context.Context, _ *mcp.CallToolRequest, _ GetStateInput) (*mcp.CallToolResult, any, error) {
 		snap := svc.Snapshot()
+		slog.Info("tool call", "tool", "get_state", "game_id", snap.GameID, "seq", snap.Seq)
 		return textResult(formatState(snap.GameID, snap.State, "")), nil, nil
 	}
 }
 
 func handleMove(svc *Service) mcp.ToolHandlerFor[MoveInput, any] {
 	return func(_ context.Context, _ *mcp.CallToolRequest, in MoveInput) (*mcp.CallToolResult, any, error) {
+		slog.Info("tool call", "tool", "move", "direction", in.Direction)
 		outcome := svc.Move(game.Direction(in.Direction))
 		prefix := ""
 		if !outcome.Moved {
@@ -146,6 +152,7 @@ func handleNewGame(svc *Service) mcp.ToolHandlerFor[NewGameInput, any] {
 		if in.Spawn != "" {
 			cfg.Spawn = game.SpawnStrategy(in.Spawn)
 		}
+		slog.Info("tool call", "tool", "new_game", "rows", cfg.Rows, "cols", cfg.Cols, "spawn", string(cfg.Spawn))
 
 		snap, err := svc.NewGame(cfg)
 		if err != nil {

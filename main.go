@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -16,10 +17,16 @@ import (
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
 	listen := flag.String("listen", "127.0.0.1:8080", "address to listen on")
 	flag.Parse()
 
-	svc := server.NewService()
+	statePath := defaultStatePath()
+	slog.Info("server starting", "listen", *listen, "state", statePath)
+
+	store := server.NewStore(statePath)
+	svc := server.NewService(store, os.Stdout)
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           server.NewHandler(svc, web.Files),
@@ -29,15 +36,31 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		<-stop
+		sig := <-stop
+		slog.Info("shutting down", "signal", sig.String())
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 		_ = srv.Close()
 	}()
 
-	log.Printf("2048 listening on http://%s (MCP at /mcp)", *listen)
+	slog.Info("listening",
+		"web", "http://"+*listen+"/",
+		"mcp", "http://"+*listen+"/mcp",
+		"events", "http://"+*listen+"/events",
+	)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+		slog.Error("server stopped", "error", err)
+		os.Exit(1)
 	}
+}
+
+func defaultStatePath() string {
+	if dir := os.Getenv("XDG_STATE_HOME"); dir != "" {
+		return filepath.Join(dir, "2048-mcp", "state.json")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".local", "state", "2048-mcp", "state.json")
+	}
+	return filepath.Join(os.TempDir(), "2048-mcp", "state.json")
 }
