@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2048</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="hud">
+    <div class="hud-corner hud-left">
+      <span class="score-label">分数</span>
+      <strong class="score-value" id="score">0</strong>
+    </div>
+    <h1 class="title">2048</h1>
+    <div class="hud-corner hud-right">
+      <span class="status" id="status">连接中</span>
+      <label class="theme-picker">
+        <span>主题</span>
+        <select id="theme-select">
+          <option value="adwaita">Adwaita</option>
+          <option value="tango">Tango</option>
+          <option value="classic">经典</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main class="stage" id="board-stage">
+    <div class="board" id="board" role="img" aria-label="2048 棋盘">
+      <div class="slots" id="slots" aria-hidden="true"></div>
+      <div class="tiles" id="tiles" aria-hidden="true"></div>
+    </div>
+  </main>
+
+  <div class="connection" id="connection" role="status" hidden>重连中…</div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>2048！</div>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
