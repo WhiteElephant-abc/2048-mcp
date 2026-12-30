@@ -39,20 +39,35 @@ type faceKey struct {
 	quarter int
 }
 
+type spriteKey struct {
+	value uint64
+	size  int
+}
+
 type Renderer struct {
-	width    int
-	height   int
-	theme    Theme
-	img      *image.RGBA
-	bg       color.NRGBA
-	empty    color.NRGBA
-	hudFg    color.NRGBA
-	hudMuted color.NRGBA
-	regular  *opentype.Font
-	bold     *opentype.Font
-	faces    map[faceKey]font.Face
-	ras      *vector.Rasterizer
-	colors   map[uint64]tileColor
+	width     int
+	height    int
+	theme     Theme
+	img       *image.RGBA
+	target    *image.RGBA
+	bg        color.NRGBA
+	empty     color.NRGBA
+	hudFg     color.NRGBA
+	hudMuted  color.NRGBA
+	regular   *opentype.Font
+	bold      *opentype.Font
+	faces     map[faceKey]font.Face
+	ras       *vector.Rasterizer
+	colors    map[uint64]tileColor
+	sprites   map[spriteKey]*image.RGBA
+	bgSlots   *image.RGBA
+	bgRows    int
+	bgCols    int
+	step      *Step
+	layout    Layout
+	slideBase *image.RGBA
+	spawnBase *image.RGBA
+	finalBase *image.RGBA
 }
 
 func NewRenderer(width, height int, theme Theme) (*Renderer, error) {
@@ -64,11 +79,13 @@ func NewRenderer(width, height int, theme Theme) (*Renderer, error) {
 	if err != nil {
 		return nil, err
 	}
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	return &Renderer{
 		width:    width,
 		height:   height,
 		theme:    theme,
-		img:      image.NewRGBA(image.Rect(0, 0, width, height)),
+		img:      img,
+		target:   img,
 		bg:       parseHex(theme.Board),
 		empty:    parseHex(theme.Empty),
 		hudFg:    parseHex(theme.HudFg),
@@ -78,6 +95,7 @@ func NewRenderer(width, height int, theme Theme) (*Renderer, error) {
 		faces:    make(map[faceKey]font.Face),
 		ras:      vector.NewRasterizer(1, 1),
 		colors:   make(map[uint64]tileColor),
+		sprites:  make(map[spriteKey]*image.RGBA),
 	}, nil
 }
 
@@ -207,7 +225,7 @@ func (r *Renderer) drawText(s string, x, centerY, px float64, bold bool, col col
 		Y: fixed.Int26_6(math.Round(baseline * 64)),
 	}
 	d := font.Drawer{
-		Dst:  r.img,
+		Dst:  r.target,
 		Src:  image.NewUniform(col),
 		Face: f,
 		Dot:  dot,
@@ -219,21 +237,22 @@ func (r *Renderer) fillRoundRect(x, y, w, h, radius float64, col color.NRGBA) {
 	if w <= 0 || h <= 0 || col.A == 0 {
 		return
 	}
+	bounds := r.target.Bounds()
 	x0 := int(math.Floor(x))
 	y0 := int(math.Floor(y))
 	x1 := int(math.Ceil(x + w))
 	y1 := int(math.Ceil(y + h))
-	if x0 < 0 {
-		x0 = 0
+	if x0 < bounds.Min.X {
+		x0 = bounds.Min.X
 	}
-	if y0 < 0 {
-		y0 = 0
+	if y0 < bounds.Min.Y {
+		y0 = bounds.Min.Y
 	}
-	if x1 > r.width {
-		x1 = r.width
+	if x1 > bounds.Max.X {
+		x1 = bounds.Max.X
 	}
-	if y1 > r.height {
-		y1 = r.height
+	if y1 > bounds.Max.Y {
+		y1 = bounds.Max.Y
 	}
 	if x1 <= x0 || y1 <= y0 {
 		return
@@ -243,7 +262,7 @@ func (r *Renderer) fillRoundRect(x, y, w, h, radius float64, col color.NRGBA) {
 	z.Reset(x1-x0, y1-y0)
 	z.DrawOp = draw.Over
 	roundRectPath(z, float32(x-float64(x0)), float32(y-float64(y0)), float32(w), float32(h), float32(radius))
-	z.Draw(r.img, image.Rect(x0, y0, x1, y1), image.NewUniform(col), image.Point{})
+	z.Draw(r.target, image.Rect(x0, y0, x1, y1), image.NewUniform(col), image.Point{})
 }
 
 func roundRectPath(z *vector.Rasterizer, x, y, w, h, radius float32) {
@@ -293,13 +312,43 @@ func (r *Renderer) tileColor(value uint64) tileColor {
 	return tc
 }
 
-func (r *Renderer) drawTile(value uint64, cx, cy, size, alpha float64) {
+func (r *Renderer) drawTileRaw(value uint64, cx, cy, size, alpha float64) {
 	if value == 0 || size <= 0 || alpha <= 0 {
 		return
 	}
 	tc := r.tileColor(value)
 	r.fillRoundRect(cx-size/2, cy-size/2, size, size, size/20, withAlpha(tc.bg, alpha))
 	r.drawText(strconv.FormatUint(value, 10), cx, cy, size/4, true, withAlpha(tc.fg, alpha), "center")
+}
+
+func (r *Renderer) sprite(value uint64, size int) *image.RGBA {
+	if size < 1 {
+		size = 1
+	}
+	key := spriteKey{value: value, size: size}
+	if s, ok := r.sprites[key]; ok {
+		return s
+	}
+	s := image.NewRGBA(image.Rect(0, 0, size, size))
+	oldTarget := r.target
+	r.target = s
+	r.drawTileRaw(value, float64(size)/2, float64(size)/2, float64(size), 1)
+	r.target = oldTarget
+	r.sprites[key] = s
+	return s
+}
+
+func drawSprite(dst *image.RGBA, sprite *image.RGBA, left, top int, alpha uint8) {
+	if sprite == nil || alpha == 0 {
+		return
+	}
+	size := sprite.Rect.Dx()
+	rect := image.Rect(left, top, left+size, top+size)
+	if alpha == 255 {
+		draw.Draw(dst, rect, sprite, image.Point{}, draw.Over)
+		return
+	}
+	draw.DrawMask(dst, rect, sprite, image.Point{}, image.NewUniform(color.Alpha{A: alpha}), image.Point{}, draw.Over)
 }
 
 func (r *Renderer) drawSlots(l Layout) {
@@ -311,7 +360,9 @@ func (r *Renderer) drawSlots(l Layout) {
 	}
 }
 
-func (r *Renderer) drawBoard(board [][]uint64, l Layout, skip map[string]bool, scale, alpha float64) {
+func (r *Renderer) drawStaticBoard(dst *image.RGBA, board [][]uint64, l Layout, skip map[string]bool) {
+	r.target = dst
+	tilePx := int(math.Round(l.Tile))
 	for row := 0; row < len(board) && row < l.Rows; row++ {
 		for col := 0; col < len(board[row]) && col < l.Cols; col++ {
 			value := board[row][col]
@@ -322,19 +373,56 @@ func (r *Renderer) drawBoard(board [][]uint64, l Layout, skip map[string]bool, s
 				continue
 			}
 			cx, cy := l.center(row, col)
-			sz := l.Tile
-			a := 1.0
-			if scale != 0 {
-				sz = l.Tile * scale
-				a = alpha
-			}
-			r.drawTile(value, cx, cy, sz, a)
+			left := int(math.Round(cx - float64(tilePx)/2))
+			top := int(math.Round(cy - float64(tilePx)/2))
+			drawSprite(dst, r.sprite(value, tilePx), left, top, 255)
 		}
+	}
+}
+
+func (r *Renderer) drawMoving(step *Step, l Layout, eased float64) {
+	tilePx := int(math.Round(l.Tile))
+	for _, m := range step.Movements {
+		fromX, fromY := l.center(m.From.Row, m.From.Col)
+		toX, toY := l.center(m.To.Row, m.To.Col)
+		x := fromX + (toX-fromX)*eased
+		y := fromY + (toY-fromY)*eased
+		left := int(math.Round(x - float64(tilePx)/2))
+		top := int(math.Round(y - float64(tilePx)/2))
+		drawSprite(r.target, r.sprite(m.Value, tilePx), left, top, 255)
+	}
+}
+
+func (r *Renderer) drawSpawns(spawns []game.Spawn, l Layout, scale, alpha float64) {
+	if alpha <= 0 {
+		return
+	}
+	alphaByte := uint8(math.Round(clamp(alpha, 0, 1) * 255))
+	size := int(math.Round(l.Tile * scale))
+	if size < 1 {
+		size = 1
+	}
+	for _, s := range spawns {
+		if s.Row < 0 || s.Row >= l.Rows || s.Col < 0 || s.Col >= l.Cols {
+			continue
+		}
+		cx, cy := l.center(s.Row, s.Col)
+		left := int(math.Round(cx - float64(size)/2))
+		top := int(math.Round(cy - float64(size)/2))
+		drawSprite(r.target, r.sprite(s.Value, size), left, top, alphaByte)
 	}
 }
 
 func cellKey(row, col int) string {
 	return strconv.Itoa(row) + "," + strconv.Itoa(col)
+}
+
+func destinationSet(movements []game.Movement) map[string]bool {
+	set := make(map[string]bool, len(movements))
+	for _, m := range movements {
+		set[cellKey(m.To.Row, m.To.Col)] = true
+	}
+	return set
 }
 
 func spawnSet(spawns []game.Spawn) map[string]bool {
@@ -346,16 +434,6 @@ func spawnSet(spawns []game.Spawn) map[string]bool {
 		set[cellKey(s.Row, s.Col)] = true
 	}
 	return set
-}
-
-func (r *Renderer) drawSpawns(spawns []game.Spawn, l Layout, scale, alpha float64) {
-	for _, s := range spawns {
-		if s.Row < 0 || s.Row >= l.Rows || s.Col < 0 || s.Col >= l.Cols {
-			continue
-		}
-		cx, cy := l.center(s.Row, s.Col)
-		r.drawTile(s.Value, cx, cy, l.Tile*scale, alpha)
-	}
 }
 
 func (r *Renderer) drawHUD(step *Step) {
@@ -382,54 +460,106 @@ func (r *Renderer) drawHUD(step *Step) {
 	r.drawText(status, rightEdge, midY, 12, statusBold, statusColor, "right")
 }
 
+const (
+	baseSlide = iota
+	baseSpawn
+	baseFinal
+)
+
+func (r *Renderer) prepareStep(step *Step) {
+	if r.step == step {
+		return
+	}
+	r.step = step
+	r.layout = ComputeLayout(r.width, r.height, step.State.Config.Cols, step.State.Config.Rows)
+	r.slideBase = nil
+	r.spawnBase = nil
+	r.finalBase = nil
+	r.ensureBgSlots(r.layout)
+}
+
+func (r *Renderer) ensureBgSlots(l Layout) {
+	if r.bgSlots != nil && r.bgRows == l.Rows && r.bgCols == l.Cols {
+		return
+	}
+	base := image.NewRGBA(image.Rect(0, 0, r.width, r.height))
+	r.target = base
+	draw.Draw(base, base.Bounds(), image.NewUniform(r.bg), image.Point{}, draw.Src)
+	r.drawSlots(l)
+	r.bgSlots = base
+	r.bgRows = l.Rows
+	r.bgCols = l.Cols
+}
+
+func (r *Renderer) base(kind int) *image.RGBA {
+	var slot **image.RGBA
+	switch kind {
+	case baseSlide:
+		slot = &r.slideBase
+	case baseSpawn:
+		slot = &r.spawnBase
+	default:
+		slot = &r.finalBase
+	}
+	if *slot != nil {
+		return *slot
+	}
+
+	base := image.NewRGBA(image.Rect(0, 0, r.width, r.height))
+	copy(base.Pix, r.bgSlots.Pix)
+	switch kind {
+	case baseSlide:
+		r.drawStaticBoard(base, r.step.SlideBoard, r.layout, destinationSet(r.step.Movements))
+	case baseSpawn:
+		r.drawStaticBoard(base, r.step.State.Board, r.layout, spawnSet(r.step.Spawns))
+	default:
+		r.drawStaticBoard(base, r.step.State.Board, r.layout, nil)
+	}
+	r.target = base
+	r.drawHUD(r.step)
+	*slot = base
+	return base
+}
+
 func (r *Renderer) Draw(step *Step, localMs float64) *image.RGBA {
-	draw.Draw(r.img, r.img.Bounds(), image.NewUniform(r.bg), image.Point{}, draw.Src)
+	r.prepareStep(step)
 	if localMs < 0 {
 		localMs = 0
 	}
-
-	rows := step.State.Config.Rows
-	cols := step.State.Config.Cols
-	l := ComputeLayout(r.width, r.height, cols, rows)
-	r.drawSlots(l)
+	l := r.layout
 
 	switch step.Type {
 	case "new_game":
 		if localMs < PhaseMs {
+			base := r.base(baseSpawn)
+			copy(r.img.Pix, base.Pix)
+			r.target = r.img
 			e := easeOutCubic(localMs / PhaseMs)
 			scale := 1 + 0.1*(1-2*math.Abs(e-0.5))
-			r.drawBoard(step.State.Board, l, spawnSet(step.Spawns), 0, 1)
 			r.drawSpawns(step.Spawns, l, scale, e)
-		} else {
-			r.drawBoard(step.State.Board, l, nil, 0, 1)
+			return r.img
 		}
+		return r.base(baseFinal)
 	case "move":
 		if localMs < PhaseMs {
+			base := r.base(baseSlide)
+			copy(r.img.Pix, base.Pix)
+			r.target = r.img
 			e := easeOutCubic(localMs / PhaseMs)
-			destinations := make(map[string]bool, len(step.Movements))
-			for _, m := range step.Movements {
-				destinations[cellKey(m.To.Row, m.To.Col)] = true
-			}
-			r.drawBoard(step.SlideBoard, l, destinations, 0, 1)
-			for _, m := range step.Movements {
-				fromX, fromY := l.center(m.From.Row, m.From.Col)
-				toX, toY := l.center(m.To.Row, m.To.Col)
-				x := fromX + (toX-fromX)*e
-				y := fromY + (toY-fromY)*e
-				r.drawTile(m.Value, x, y, l.Tile, 1)
-			}
-		} else if localMs < 2*PhaseMs && len(step.Spawns) > 0 {
+			r.drawMoving(step, l, e)
+			return r.img
+		}
+		if localMs < 2*PhaseMs && len(step.Spawns) > 0 {
+			base := r.base(baseSpawn)
+			copy(r.img.Pix, base.Pix)
+			r.target = r.img
 			e := easeOutCubic((localMs - PhaseMs) / PhaseMs)
 			scale := 1 + 0.1*(1-2*math.Abs(e-0.5))
-			r.drawBoard(step.State.Board, l, spawnSet(step.Spawns), 0, 1)
 			r.drawSpawns(step.Spawns, l, scale, e)
-		} else {
-			r.drawBoard(step.State.Board, l, nil, 0, 1)
+			return r.img
 		}
+		return r.base(baseFinal)
 	default:
-		r.drawBoard(step.State.Board, l, nil, 0, 1)
+		return r.base(baseFinal)
 	}
-
-	r.drawHUD(step)
-	return r.img
 }

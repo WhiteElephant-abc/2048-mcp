@@ -39,7 +39,7 @@ func NewVideo(out string, width, height, fps int, theme Theme) (*Video, error) {
 		"-i", "-",
 		"-an",
 		"-c:v", "libx264",
-		"-preset", "medium",
+		"-preset", "veryfast",
 		"-crf", "20",
 		"-pix_fmt", "yuv420p",
 		"-movflags", "+faststart",
