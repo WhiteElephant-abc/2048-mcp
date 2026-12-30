@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,24 +12,39 @@ import (
 	"time"
 
 	"github.com/WhiteElephant-abc/2048-mcp/internal/replay"
+	"github.com/spf13/pflag"
 )
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
 
-	format := flag.String("format", "web", "output format: web or video")
-	listen := flag.String("listen", "127.0.0.1:8081", "web listen address")
-	outPath := flag.String("out", "", "video output path (default replay.mp4)")
-	themeName := flag.String("theme", "adwaita", "theme: adwaita, tango, or classic")
-	holdMs := flag.Int("hold-ms", 300, "pause after each step in milliseconds")
-	gameID := flag.Uint64("game", 0, "only replay this game id (0 replays all)")
-	width := flag.Int("width", 1280, "video width")
-	height := flag.Int("height", 720, "video height")
-	fps := flag.Int("fps", 30, "video frames per second")
-	flag.Parse()
+	pfs := pflag.NewFlagSet("2048-replay", pflag.ExitOnError)
+	pfs.SetOutput(os.Stderr)
+	format := pfs.StringP("format", "f", "web", "output format: web or video")
+	listen := pfs.StringP("listen", "l", "127.0.0.1:8081", "web listen address")
+	outPath := pfs.StringP("out", "o", "", "video output path (default replay.mp4)")
+	themeName := pfs.StringP("theme", "t", "adwaita", "theme: adwaita, tango, or classic")
+	holdMs := pfs.IntP("hold-ms", "d", 300, "pause after each step in milliseconds")
+	gameID := pfs.Uint64P("game", "g", 0, "only replay this game id (0 replays all)")
+	width := pfs.IntP("width", "w", 1920, "video width")
+	height := pfs.IntP("height", "H", 1080, "video height")
+	fps := pfs.IntP("fps", "r", 60, "video frames per second")
+	help := pfs.BoolP("help", "h", false, "show help")
+	pfs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: 2048-replay [options] events.jsonl")
+		fmt.Fprintln(os.Stderr)
+		pfs.PrintDefaults()
+	}
+	_ = pfs.Parse(os.Args[1:])
+	if *help {
+		pfs.Usage()
+		return
+	}
 
-	if flag.NArg() != 1 {
-		fail(fmt.Errorf("usage: 2048-replay [flags] events.jsonl"))
+	if pfs.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "replay: exactly one events.jsonl file is required")
+		pfs.Usage()
+		os.Exit(2)
 	}
 	if *holdMs < 0 {
 		fail(fmt.Errorf("hold-ms must not be negative"))
@@ -43,7 +57,7 @@ func main() {
 		fail(fmt.Errorf("unknown format %q", *format))
 	}
 
-	input, err := os.Open(flag.Arg(0))
+	input, err := os.Open(pfs.Arg(0))
 	if err != nil {
 		fail(err)
 	}

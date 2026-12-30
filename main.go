@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,13 +14,31 @@ import (
 
 	"github.com/WhiteElephant-abc/2048-mcp/internal/server"
 	"github.com/WhiteElephant-abc/2048-mcp/web"
+	"github.com/spf13/pflag"
 )
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
 
-	listen := flag.String("listen", "127.0.0.1:8080", "address to listen on")
-	flag.Parse()
+	pfs := pflag.NewFlagSet("2048-mcp", pflag.ExitOnError)
+	pfs.SetOutput(os.Stderr)
+	listen := pfs.StringP("listen", "l", "127.0.0.1:8080", "address to listen on")
+	help := pfs.BoolP("help", "h", false, "show help")
+	pfs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: 2048-mcp [--listen address]")
+		fmt.Fprintln(os.Stderr)
+		pfs.PrintDefaults()
+	}
+	_ = pfs.Parse(os.Args[1:])
+	if *help {
+		pfs.Usage()
+		return
+	}
+	if pfs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "2048-mcp: unexpected argument:", pfs.Arg(0))
+		pfs.Usage()
+		os.Exit(2)
+	}
 
 	statePath := defaultStatePath()
 	slog.Info("server starting", "listen", *listen, "state", statePath)
