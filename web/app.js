@@ -58,6 +58,10 @@ let toastTimer = 0;
 let resizeQueued = false;
 
 function loadTheme() {
+  const forced = window.__REPLAY_THEME__;
+  if (forced && COLORS[forced]) {
+    return forced;
+  }
   try {
     const name = localStorage.getItem(THEME_KEY);
     if (name && COLORS[name]) {
