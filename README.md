@@ -33,4 +33,4 @@ claude mcp add --transport http 2048 http://127.0.0.1:8080/mcp
 
 ## 依赖
 
-Go 1.27，`github.com/modelcontextprotocol/go-sdk`、`golang.org/x/image`、`github.com/spf13/pflag`；视频模式使用 `ffmpeg`。
+Go 1.27，`github.com/modelcontextprotocol/go-sdk`、`golang.org/x/image`、`github.com/spf13/pflag`；视频模式使用 `ffmpeg` 和 `fc-match`。

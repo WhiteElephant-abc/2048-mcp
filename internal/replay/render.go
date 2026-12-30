@@ -6,11 +6,12 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"os"
+	"os/exec"
 	"strconv"
+	"strings"
 
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
@@ -71,11 +72,11 @@ type Renderer struct {
 }
 
 func NewRenderer(width, height int, theme Theme) (*Renderer, error) {
-	regular, err := opentype.Parse(goregular.TTF)
+	regular, err := loadSystemFont("Sans")
 	if err != nil {
 		return nil, err
 	}
-	bold, err := opentype.Parse(gobold.TTF)
+	bold, err := loadSystemFont("Sans:bold")
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +98,35 @@ func NewRenderer(width, height int, theme Theme) (*Renderer, error) {
 		colors:   make(map[uint64]tileColor),
 		sprites:  make(map[spriteKey]*image.RGBA),
 	}, nil
+}
+
+func loadSystemFont(pattern string) (*opentype.Font, error) {
+	out, err := exec.Command("fc-match", "-f", "%{file}\n%{index}\n", pattern).Output()
+	if err != nil {
+		return nil, fmt.Errorf("fc-match %s: %w", pattern, err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) < 2 {
+		return nil, fmt.Errorf("fc-match %s: unexpected output", pattern)
+	}
+	path := strings.TrimSpace(lines[0])
+	index, err := strconv.Atoi(strings.TrimSpace(lines[1]))
+	if err != nil {
+		return nil, fmt.Errorf("fc-match %s index: %w", pattern, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	collection, err := opentype.ParseCollection(data)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := collection.Font(index)
+	if err != nil {
+		return nil, err
+	}
+	return loaded, nil
 }
 
 func parseHex(hex string) color.NRGBA {
@@ -132,9 +162,18 @@ func easeOutCubic(t float64) float64 {
 	return 1 - u*u*u
 }
 
+func hudScale(height int) float64 {
+	scale := float64(height) / 720
+	if scale < 0.75 {
+		return 0.75
+	}
+	return scale
+}
+
 func ComputeLayout(width, height, cols, rows int) Layout {
 	stageW := float64(width)
-	stageH := math.Max(float64(height)-HudHeight, 1)
+	hudHeight := HudHeight * hudScale(height)
+	stageH := math.Max(float64(height)-hudHeight, 1)
 	shortSide := math.Min(stageW, stageH)
 	margin := clamp(shortSide*0.025, 10, 28)
 	gap := clamp(shortSide/78, 4, 12)
@@ -151,7 +190,7 @@ func ComputeLayout(width, height, cols, rows int) Layout {
 		Gap:     gap,
 		Tile:    tile,
 		OriginX: (stageW - boardW) / 2,
-		OriginY: HudHeight + (stageH-boardH)/2,
+		OriginY: hudHeight + (stageH-boardH)/2,
 	}
 }
 
@@ -161,12 +200,8 @@ func (l Layout) center(row, col int) (float64, float64) {
 	return x, y
 }
 
-func hudMetrics(width float64) (padding, themeSlot, gap float64) {
-	padding = clamp(width*0.022, 14, 30)
-	if width <= 520 {
-		return padding, 82, 9
-	}
-	return padding, 118, 14
+func hudPadding(width float64) float64 {
+	return clamp(width*0.022, 14, 30)
 }
 
 func (r *Renderer) face(bold bool, px float64) font.Face {
@@ -438,26 +473,25 @@ func spawnSet(spawns []game.Spawn) map[string]bool {
 
 func (r *Renderer) drawHUD(step *Step) {
 	width := float64(r.width)
-	const midY = 26.0
-	padding, themeSlot, gap := hudMetrics(width)
+	scale := hudScale(r.height)
+	midY := HudHeight * scale / 2
+	padding := hudPadding(width) * scale
 
-	r.drawText("SCORE", padding, midY, 12, false, r.hudMuted, "left")
-	labelWidth := r.textWidth("SCORE", 12, false)
-	r.drawText(strconv.FormatUint(step.State.Score, 10), padding+labelWidth+8, midY, 23, true, r.hudFg, "left")
-	r.drawText("2048", width/2, midY, 15, true, r.hudFg, "center")
+	r.drawText("分数", padding, midY, 12*scale, true, r.hudMuted, "left")
+	labelWidth := r.textWidth("分数", 12*scale, true)
+	r.drawText(strconv.FormatUint(step.State.Score, 10), padding+labelWidth+8*scale, midY, 23*scale, true, r.hudFg, "left")
+	r.drawText("2048", width/2, midY, 15*scale, true, r.hudFg, "center")
 
-	status := "PLAYING"
-	statusBold := false
+	status := "进行中"
 	statusColor := r.hudMuted
 	if step.State.Finished {
-		status = "GAME OVER"
-		statusBold = true
+		status = "游戏结束"
 		statusColor = r.hudFg
 	} else if step.State.TargetReached {
-		status = "2048 REACHED"
+		status = "已达标"
 	}
-	rightEdge := width - padding - themeSlot - gap
-	r.drawText(status, rightEdge, midY, 12, statusBold, statusColor, "right")
+	rightEdge := width - padding
+	r.drawText(status, rightEdge, midY, 12*scale, true, statusColor, "right")
 }
 
 const (

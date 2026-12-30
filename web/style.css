@@ -27,7 +27,7 @@ html, body {
 
 body {
   color: var(--hud-fg);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Cantarell, "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -68,20 +68,18 @@ body {
   margin: 0;
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.02em;
   line-height: 1;
 }
 
 .score-label, .status, .theme-picker {
   color: var(--hud-muted);
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: 700;
 }
 
 .score-value {
   font-size: 23px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -94,7 +92,7 @@ body {
 
 .status.is-over {
   color: var(--hud-fg);
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .theme-picker {
@@ -115,7 +113,7 @@ body {
   color: var(--hud-fg);
   font: inherit;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: 0;
   cursor: pointer;
 }
@@ -168,11 +166,10 @@ body {
   overflow: hidden;
   background: var(--tile-bg);
   color: var(--tile-fg);
-  font-family: Cantarell, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", sans-serif;
+  font-family: sans-serif;
   font-size: calc(var(--tile) / 4);
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.035em;
   line-height: 1;
   opacity: 1;
   transform-origin: 50% 50%;
@@ -200,14 +197,13 @@ body {
   bottom: 12px;
   color: var(--hud-muted);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .toast {
   top: 58px;
   font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-weight: 700;
 }
 
 .toast:not([hidden]) {
